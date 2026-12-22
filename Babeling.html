@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>即時語音轉錄與翻譯工具</title>
+  <!-- Google Identity Services (OAuth 2.0) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #1a1d24;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --border: #2c313c;
+      --primary: #4f8cff;
+      --danger: #ff5c5c;
+      --success: #2ecc71;
+      --s1: #4f8cff;
+      --s2: #2ecc71;
+      --s3: #f59e0b;
+      --s4: #ec4899;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      line-height: 1.5;
+    }
+
+    .container { max-width: 900px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.3rem; font-weight: 600; }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    select, input[type="text"], button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #12151b;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    button { cursor: pointer; font-weight: 500; transition: 0.15s; border: none; }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-row button { flex: 1 1 130px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-success { background: var(--success); color: #0f1115; }
+    .btn-ghost { background: #262b36; color: var(--text); }
+
+    .speaker-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .speaker-btn {
+      width: auto;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      background: #232833;
+      border: 2px solid transparent;
+    }
+    .speaker-btn.active { border-color: #fff; font-weight: 600; }
+
+    #transcript-box {
+      min-height: 280px;
+      max-height: 55vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .entry {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #13161d;
+      border-left: 4px solid var(--s1);
+    }
+    .entry-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .entry-text { font-size: 1rem; white-space: pre-wrap; }
+    .entry-trans { font-size: 0.9rem; color: #9bd0ff; margin-top: 4px; padding-top: 4px; border-top: 1px dashed #2c313c; }
+    .interim { opacity: 0.65; font-style: italic; }
+
+    .status { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+    .oauth-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .oauth-row input { flex: 1 1 260px; }
+    .oauth-row button { flex: 0 0 auto; width: auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎙️ 即時語音轉錄與翻譯</h1>
+      <span id="status-badge" style="font-size:0.85rem;color:var(--muted);">待機中</span>
+    </header>
+
+    <!-- 語言與翻譯設定 -->
+    <div class="panel">
+      <div class="controls-grid">
+        <div>
+          <label for="src-lang">辨識語言（說話語言）</label>
+          <select id="src-lang">
+            <option value="zh-TW">中文（繁體 - 台灣）</option>
+            <option value="zh-CN">中文（簡體）</option>
+            <option value="en-US">英文（English）</option>
+            <option value="de-DE">德文（Deutsch）</option>
+            <option value="ja-JP">日文（日本語）</option>
+            <option value="ru-RU">俄文（Русский）</option>
+            <option value="fr-FR">法文（Français）</option>
+            <option value="es-ES">西班牙文（Español）</option>
+            <option value="vi-VN">越南文（Tiếng Việt）</option>
+            <option value="ms-MY">馬來文（Bahasa Melayu）</option>
+            <option value="th-TH">泰文（ไทย）</option>
+            <option value="he-IL">希伯來文（עברית）</option>
+            <option value="arc">亞蘭文（Aramaic / 退回希伯來文）</option>
+          </select>
+        </div>
+        <div>
+          <label for="target-lang">即時翻譯目標語言</label>
+          <select id="target-lang">
+            <option value="none">不翻譯（僅轉錄）</option>
+            <option value="zh-TW" selected>中文（繁體）</option>
+            <option value="en">英文（English）</option>
+            <option value="de">德文（Deutsch）</option>
+            <option value="ja">日文（日本語）</option>
+            <option value="ru">俄文（Русский）</option>
+            <option value="fr">法文（Français）</option>
+            <option value="es">西班牙文（Español）</option>
+            <option value="vi">越南文（Tiếng Việt）</option>
+            <option value="ms">馬來文（Bahasa Melayu）</option>
+            <option value="th">泰文（ไทย）</option>
+            <option value="he">希伯來文（עברית）</option>
+            <option value="arc">亞蘭文（Aramaic）</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 說話者切換 -->
+      <div class="speaker-bar">
+        <span style="font-size:0.85rem;color:var(--muted);">目前說話者：</span>
+        <button class="speaker-btn active" data-id="1" data-color="var(--s1)" style="color:var(--s1);">● 說話者 1</button>
+        <button class="speaker-btn" data-id="2" data-color="var(--s2)" style="color:var(--s2);">● 說話者 2</button>
+        <button class="speaker-btn" data-id="3" data-color="var(--s3)" style="color:var(--s3);">● 說話者 3</button>
+        <button class="speaker-btn" data-id="4" data-color="var(--s4)" style="color:var(--s4);">● 說話者 4</button>
+      </div>
+    </div>
+
+    <!-- 操作按鈕 -->
+    <div class="panel">
+      <div class="btn-row">
+        <button id="btn-toggle" class="btn-primary">▶ 開始即時轉錄</button>
+        <button id="btn-copy" class="btn-ghost">📋 複製全文</button>
+        <button id="btn-download" class="btn-ghost">💾 下載 TXT</button>
+        <button id="btn-clear" class="btn-danger">🗑 清空</button>
+      </div>
+      <div class="status" id="hint-text">
+        提示：建議使用 Chrome 或 Edge 瀏覽器以獲得最穩定的語音辨識支援。
+      </div>
+    </div>
+
+    <!-- 轉錄結果區 -->
+    <div class="panel">
+      <div id="transcript-box">
+        <div style="color:var(--muted);font-size:0.9rem;">點擊「開始即時轉錄」後對麥克風說話，文字將會即時顯示於此。</div>
+      </div>
+    </div>
+
+    <!-- Google 雲端硬碟存檔 -->
+    <div class="panel">
+      <label for="google-client-id">Google 帳戶連動（存入 Google Drive，需填入你的 OAuth Client ID）</label>
+      <div class="oauth-row">
+        <input type="text" id="google-client-id" placeholder="貼上你的 xxx.apps.googleusercontent.com Client ID" />
+        <button id="btn-google-login" class="btn-ghost">連動 Google</button>
+        <button id="btn-save-drive" class="btn-success" disabled>☁️ 存到 Google Drive</button>
+      </div>
+      <div class="status" id="drive-status">尚未連動 Google 帳戶。</div>
+    </div>
+  </div>
+
+  <script>
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isRecording = false;
+    let currentSpeaker = { id: "1", color: "var(--s1)", name: "說話者 1" };
+    let records = [];
+    let interimEl = null;
+    let accessToken = null;
+    let tokenClient = null;
+
+    const btnToggle = document.getElementById("btn-toggle");
+    const statusBadge = document.getElementById("status-badge");
+    const transcriptBox = document.getElementById("transcript-box");
+    const srcLangSelect = document.getElementById("src-lang");
+    const targetLangSelect = document.getElementById("target-lang");
+    const driveStatus = document.getElementById("drive-status");
+    const btnSaveDrive = document.getElementById("btn-save-drive");
+
+    // 切換說話者顏色
+    document.querySelectorAll(".speaker-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".speaker-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentSpeaker = {
+          id: btn.dataset.id,
+          color: btn.dataset.color,
+          name: `說話者 ${btn.dataset.id}`
+        };
+      });
+    });
+
+    // 翻譯函式 (使用 MyMemory 免費 API)
+    async function translateText(text, srcCode, targetCode) {
+      if (targetCode === "none" || !text.trim()) return "";
+      const cleanSrc = srcCode.split("-")[0];
+      const cleanTarget = targetCode.split("-")[0];
+      if (cleanSrc === cleanTarget) return "";
+      try {
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${cleanSrc}|${cleanTarget}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        return data?.responseData?.translatedText || "";
+      } catch {
+        return "[翻譯失敗，請檢查網路]";
+      }
+    }
+
+    function renderPlaceholderIfEmpty() {
+      if (records.length === 0 && !interimEl) {
+        transcriptBox.innerHTML = `<div style="color:var(--muted);font-size:0.9rem;">點擊「開始即時轉錄」後對麥克風說話，文字將會即時顯示於此。</div>`;
+      }
+    }
+
+    function initRecognition() {
+      if (!SpeechRecognition) {
+        alert("你的瀏覽器不支援 Web Speech API，請改用 Chrome 或 Edge。");
+        return null;
+      }
+      const rec = new SpeechRecognition();
+      rec.continuous = true;
+      rec.interimResults = true;
+      // 亞蘭文多數瀏覽器不直接支援，自動退回希伯來文相近字元辨識
+      rec.lang = srcLangSelect.value === "arc" ? "he-IL" : srcLangSelect.value;
+
+      rec.onstart = () => {
+        isRecording = true;
+        btnToggle.textContent = "⏹ 停止轉錄";
+        btnToggle.classList.replace("btn-primary", "btn-danger");
+        statusBadge.textContent = "● 正在聆聽中...";
+        statusBadge.style.color = "#ff5c5c";
+      };
+
+      rec.onresult = async (event) => {
+        if (records.length === 0 && transcriptBox.textContent.includes("點擊「開始即時轉錄」")) {
+          transcriptBox.innerHTML = "";
+        }
+        let interimTranscript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result[0].transcript.trim();
+          if (result.isFinal) {
+            if (interimEl) { interimEl.remove(); interimEl = null; }
+            const time = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+            const entry = {
+              speaker: currentSpeaker.name,
+              color: currentSpeaker.color,
+              time,
+              text,
+              translation: ""
+            };
+            records.push(entry);
+
+            const el = document.createElement("div");
+            el.className = "entry";
+            el.style.borderLeftColor = entry.color;
+            el.innerHTML = `
+              <div class="entry-header">
+                <span style="color:${entry.color};font-weight:600;">${entry.speaker}</span>
+                <span>${entry.time}</span>
+              </div>
+              <div class="entry-text">${entry.text}</div>
+              <div class="entry-trans" style="display:none;"></div>
+            `;
+            transcriptBox.appendChild(el);
+            transcriptBox.scrollTop = transcriptBox.scrollHeight;
+
+            // 即時翻譯
+            const target = targetLangSelect.value;
+            if (target !== "none") {
+              const trans = await translateText(text, rec.lang, target);
+              if (trans) {
+                entry.translation = trans;
+                const transEl = el.querySelector(".entry-trans");
+                transEl.textContent = trans;
+                transEl.style.display = "block";
+              }
+            }
+          } else {
+            interimTranscript += text;
+          }
+        }
+
+        if (interimTranscript) {
+          if (!interimEl) {
+            interimEl = document.createElement("div");
+            interimEl.className = "entry interim";
+            interimEl.style.borderLeftColor = currentSpeaker.color;
+            transcriptBox.appendChild(interimEl);
+          }
+          interimEl.textContent = `${currentSpeaker.name}：${interimTranscript}`;
+          transcriptBox.scrollTop = transcriptBox.scrollHeight;
+        }
+      };
+
+      rec.onerror = (e) => {
+        statusBadge.textContent = `錯誤：${e.error}`;
+      };
+
+      rec.onend = () => {
+        if (isRecording) {
+          rec.start(); // 自動重啟保持連續轉錄
+        } else {
+          btnToggle.textContent = "▶ 開始即時轉錄";
+          btnToggle.classList.replace("btn-danger", "btn-primary");
+          statusBadge.textContent = "已停止";
+          statusBadge.style.color = "var(--muted)";
+        }
+      };
+      return rec;
+    }
+
+    btnToggle.addEventListener("click", () => {
+      if (!isRecording) {
+        recognition = initRecognition();
+        if (recognition) recognition.start();
+      } else {
+        isRecording = false;
+        recognition.stop();
+      }
+    });
+
+    srcLangSelect.addEventListener("change", () => {
+      if (isRecording) {
+        isRecording = false;
+        recognition.stop();
+        setTimeout(() => {
+          recognition = initRecognition();
+          if (recognition) recognition.start();
+        }, 300);
+      }
+    });
+
+    function buildExportText() {
+      return records.map(r => {
+        let line = `[${r.time}] ${r.speaker}: ${r.text}`;
+        if (r.translation) line += `\n  → ${r.translation}`;
+        return line;
+      }).join("\n\n");
+    }
+
+    document.getElementById("btn-copy").addEventListener("click", async () => {
+      const content = buildExportText();
+      if (!content) return alert("目前沒有可複製的文字。");
+      await navigator.clipboard.writeText(content);
+      alert("已複製所有轉錄內容！");
+    });
+
+    document.getElementById("btn-download").addEventListener("click", () => {
+      const content = buildExportText();
+      if (!content) return alert("目前沒有可下載的文字。");
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `transcript_${new Date().toISOString().slice(0,10)}.txt`;
+      a.click();
+    });
+
+    document.getElementById("btn-clear").addEventListener("click", () => {
+      if (!confirm("確定要清空所有轉錄內容嗎？")) return;
+      records = [];
+      interimEl = null;
+      transcriptBox.innerHTML = "";
+      renderPlaceholderIfEmpty();
+    });
+
+    // Google OAuth 2.0 連動與上傳至 Google Drive
+    document.getElementById("btn-google-login").addEventListener("click", () => {
+      const clientId = document.getElementById("google-client-id").value.trim();
+      if (!clientId) {
+        alert("請先貼上你在 Google Cloud Console 建立的 OAuth Client ID。");
+        return;
+      }
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: "https://www.googleapis.com/auth/drive.file",
+        callback: (resp) => {
+          if (resp.error) {
+            driveStatus.textContent = "連動失敗：" + resp.error;
+            return;
+          }
+          accessToken = resp.access_token;
+          driveStatus.textContent = "✅ 已成功連動 Google 帳戶，可存入 Google Drive。";
+          btnSaveDrive.disabled = false;
+        }
+      });
+      tokenClient.requestAccessToken({ prompt: "consent" });
+    });
+
+    btnSaveDrive.addEventListener("click", async () => {
+      const content = buildExportText();
+      if (!content) return alert("目前沒有可儲存的內容。");
+      if (!accessToken) return alert("請先連動 Google 帳戶。");
+
+      driveStatus.textContent = "正在上傳至 Google Drive...";
+      const fileName = `轉錄紀錄_${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
+      const metadata = { name: fileName, mimeType: "text/plain" };
+      const form = new FormData();
+      form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+      form.append("file", new Blob([content], { type: "text/plain;charset=utf-8" }));
+
+      try {
+        const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + accessToken },
+          body: form
+        });
+        const data = await res.json();
+        if (data.id) {
+          driveStatus.textContent = `✅ 已儲存至 Google Drive：${fileName}`;
+        } else {
+          driveStatus.textContent = "❌ 儲存失敗，請確認 API 權限。";
+        }
+      } catch (err) {
+        driveStatus.textContent = "❌ 上傳錯誤：" + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
