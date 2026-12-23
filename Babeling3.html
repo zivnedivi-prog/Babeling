@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>即時語音轉錄與翻譯（自動聲紋與多帳號 Google Drive 版）</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #1a1d24;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --border: #2c313c;
+      --primary: #4f8cff;
+      --danger: #ff5c5c;
+      --success: #2ecc71;
+      --s1: #4f8cff;
+      --s2: #2ecc71;
+      --s3: #f59e0b;
+      --s4: #ec4899;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      line-height: 1.5;
+    }
+
+    .container { max-width: 900px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.25rem; font-weight: 600; }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    select, input[type="text"], button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #12151b;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    button { cursor: pointer; font-weight: 500; transition: 0.15s; border: none; }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-row button { flex: 1 1 130px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-success { background: var(--success); color: #0f1115; }
+    .btn-ghost { background: #262b36; color: var(--text); }
+
+    .speaker-status {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #232833;
+      color: var(--text);
+      font-size: 0.8rem;
+    }
+
+    #transcript-box {
+      min-height: 280px;
+      max-height: 55vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .entry {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #13161d;
+      border-left: 4px solid var(--s1);
+    }
+    .entry-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .entry-text { font-size: 1rem; white-space: pre-wrap; }
+    .entry-trans { font-size: 0.9rem; color: #9bd0ff; margin-top: 4px; padding-top: 4px; border-top: 1px dashed #2c313c; }
+    .interim { opacity: 0.65; font-style: italic; }
+
+    .status { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎙️ 即時轉錄與翻譯（自動聲紋分色）</h1>
+      <span id="status-badge" style="font-size:0.85rem;color:var(--muted);">待機中</span>
+    </header>
+
+    <div class="panel">
+      <div class="controls-grid">
+        <div>
+          <label for="src-lang">收音辨識語言（自動模式優先依文字偵測）</label>
+          <select id="src-lang">
+            <option value="auto" selected>自動（預設繁中辨識＋自動偵測語系翻譯）</option>
+            <option value="zh-TW">中文（繁體 - 台灣）</option>
+            <option value="en-US">英文（English）</option>
+            <option value="de-DE">德文（Deutsch）</option>
+            <option value="ja-JP">日文（日本語）</option>
+            <option value="ru-RU">俄文（Русский）</option>
+            <option value="fr-FR">法文（Français）</option>
+            <option value="es-ES">西班牙文（Español）</option>
+            <option value="vi-VN">越南文（Tiếng Việt）</option>
+            <option value="ms-MY">馬來文（Bahasa Melayu）</option>
+            <option value="th-TH">泰文（ไทย）</option>
+            <option value="he-IL">希伯來文（עברית）</option>
+            <option value="arc">亞蘭文（Aramaic / 退回希伯來文）</option>
+          </select>
+        </div>
+        <div>
+          <label for="target-lang">即時翻譯目標語言</label>
+          <select id="target-lang">
+            <option value="none">不翻譯（僅轉錄）</option>
+            <option value="zh-TW" selected>中文（繁體）</option>
+            <option value="en">英文（English）</option>
+            <option value="de">德文（Deutsch）</option>
+            <option value="ja">日文（日本語）</option>
+            <option value="ru">俄文（Русский）</option>
+            <option value="fr">法文（Français）</option>
+            <option value="es">西班牙文（Español）</option>
+            <option value="vi">越南文（Tiếng Việt）</option>
+            <option value="ms">馬來文（Bahasa Melayu）</option>
+            <option value="th">泰文（ไทย）</option>
+            <option value="he">希伯來文（עברית）</option>
+            <option value="arc">亞蘭文（Aramaic）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="speaker-status">
+        <span>說話者模式：<strong>自動依聲紋基頻(Pitch)與停頓順序區分</strong></span>
+        <span class="pill" id="voice-debug">基頻：-- Hz</span>
+        <span class="pill" id="speaker-count">已偵測：0 位說話者</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="btn-row">
+        <button id="btn-toggle" class="btn-primary">▶ 開始即時轉錄</button>
+        <button id="btn-copy" class="btn-ghost">📋 複製全文</button>
+        <button id="btn-download" class="btn-ghost">💾 下載 TXT</button>
+        <button id="btn-clear" class="btn-danger">🗑 清空</button>
+      </div>
+      <div class="status" id="hint-text">
+        說明：首次啟動會同時開啟麥克風音訊分析以計算聲紋基頻。停頓超過 1.5 秒且音高變化超過門檻時，會自動分配給新說話者或歸類至最相近的既有說話者。
+      </div>
+    </div>
+
+    <div class="panel">
+      <div id="transcript-box">
+        <div style="color:var(--muted);font-size:0.9rem;">點擊「開始即時轉錄」後對麥克風說話，系統會自動判斷說話者顏色與偵測語言。</div>
+      </div>
+    </div>
+
+    <!-- Google 雲端硬碟存檔（每個使用者登入自己的帳號） -->
+    <div class="panel">
+      <label>Google 雲端硬碟存檔（自動存入您個人帳號的 Google Drive）</label>
+      <div class="btn-row" style="margin-top: 8px;">
+        <button id="btn-google-login" class="btn-ghost">🔑 登入我的 Google 帳號</button>
+        <button id="btn-save-drive" class="btn-success" disabled>☁️ 存到我的 Google Drive</button>
+        <button id="btn-google-logout" class="btn-danger" style="display:none; flex: 0 0 auto;">切換/登出帳號</button>
+      </div>
+      <div class="status" id="drive-status">尚未登入 Google 帳號。</div>
+    </div>
+  </div>
+
+  <script>
+    // ===== 網站擁有者只需在這裡填入一次公開的 Client ID =====
+    const GOOGLE_CLIENT_ID = "423209316149-m9k5brje70uvbg5fve05kcd798udmhec.apps.googleusercontent.com";
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+
+    let recognition = null;
+    let isRecording = false;
+    let records = [];
+    let interimEl = null;
+    let accessToken = null;
+    let tokenClient = null;
+
+    // 聲紋與發話順序追蹤變數
+    let audioCtx = null;
+    let analyser = null;
+    let mediaStream = null;
+    let pitchSamples = [];
+    let speakers = []; // [{ id, name, color, avgPitch }]
+    let lastFinalTime = Date.now();
+    let currentSpeaker = null;
+    let pitchTimer = null;
+
+    const btnToggle = document.getElementById("btn-toggle");
+    const statusBadge = document.getElementById("status-badge");
+    const transcriptBox = document.getElementById("transcript-box");
+    const srcLangSelect = document.getElementById("src-lang");
+    const targetLangSelect = document.getElementById("target-lang");
+    const driveStatus = document.getElementById("drive-status");
+    const btnSaveDrive = document.getElementById("btn-save-drive");
+    const btnGoogleLogin = document.getElementById("btn-google-login");
+    const btnGoogleLogout = document.getElementById("btn-google-logout");
+    const voiceDebug = document.getElementById("voice-debug");
+    const speakerCountEl = document.getElementById("speaker-count");
+
+    // 簡單文字字元偵測語言（用於自動翻譯判斷來源語系）
+    function detectLanguageFromText(text) {
+      if (/[\u3040-\u30ff]/.test(text)) return "ja";
+      if (/[\u0590-\u05ff]/.test(text)) return "he";
+      if (/[\u0e00-\u0e7f]/.test(text)) return "th";
+      if (/[\u0400-\u04ff]/.test(text)) return "ru";
+      if (/[\u4e00-\u9fff]/.test(text)) return "zh-TW";
+      if (/[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(text)) return "vi";
+      return "en";
+    }
+
+    // 計算簡易自相關基頻（Pitch Estimation）
+    function autoCorrelate(buf, sampleRate) {
+      let size = buf.length;
+      let rms = 0;
+      for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
+      rms = Math.sqrt(rms / size);
+      if (rms < 0.015) return -1;
+
+      let r1 = 0, r2 = size - 1, thres = 0.2;
+      for (let i = 0; i < size / 2; i++) if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+      for (let i = 1; i < size / 2; i++) if (Math.abs(buf[size - i]) < thres) { r2 = size - i; break; }
+      buf = buf.slice(r1, r2);
+      size = buf.length;
+
+      let c = new Array(size).fill(0);
+      for (let i = 0; i < size; i++) {
+        for (let j = 0; j < size - i; j++) c[i] = c[i] + buf[j] * buf[j + i];
+      }
+      let d = 0;
+      while (c[d] > c[d + 1]) d++;
+      let maxval = -1, maxpos = -1;
+      for (let i = d; i < size; i++) {
+        if (c[i] > maxval) { maxval = c[i]; maxpos = i; }
+      }
+      const T0 = maxpos;
+      if (T0 <= 0) return -1;
+      const freq = sampleRate / T0;
+      return (freq >= 65 && freq <= 400) ? freq : -1;
+    }
+
+    async function startAudioAnalysis() {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = audioCtx.createMediaStreamSource(mediaStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        src.connect(analyser);
+
+        const buf = new Float32Array(analyser.fftSize);
+        pitchTimer = setInterval(() => {
+          if (!isRecording) return;
+          analyser.getFloatTimeDomainData(buf);
+          const pitch = autoCorrelate(buf, audioCtx.sampleRate);
+          if (pitch > 0) {
+            pitchSamples.push(pitch);
+            if (pitchSamples.length > 30) pitchSamples.shift();
+            voiceDebug.textContent = `基頻：${Math.round(pitch)} Hz`;
+          }
+        }, 120);
+      } catch (err) {
+        console.warn("無法啟動音訊基頻分析（將退回純發話順序切換）:", err);
+      }
+    }
+
+    function stopAudioAnalysis() {
+      if (pitchTimer) clearInterval(pitchTimer);
+      if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+      if (audioCtx) audioCtx.close().catch(() => {});
+      audioCtx = null;
+      analyser = null;
+      mediaStream = null;
+    }
+
+    // 依聲紋基頻 + 停頓時間自動判斷/建立說話者
+    function assignSpeakerByVoice() {
+      const now = Date.now();
+      const gapMs = now - lastFinalTime;
+      lastFinalTime = now;
+
+      const avgPitch = pitchSamples.length > 0
+        ? pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length
+        : null;
+      pitchSamples = [];
+
+      if (speakers.length === 0) {
+        const sp = { id: 1, name: "說話者 1", color: COLORS[0], avgPitch: avgPitch || 150 };
+        speakers.push(sp);
+        speakerCountEl.textContent = `已偵測：${speakers.length} 位說話者`;
+        return sp;
+      }
+
+      if (avgPitch !== null) {
+        let bestSp = null;
+        let minDiff = Infinity;
+        for (const sp of speakers) {
+          const diff = Math.abs(sp.avgPitch - avgPitch);
+          if (diff < minDiff) { minDiff = diff; bestSp = sp; }
+        }
+        if (minDiff > 32 && speakers.length < 4) {
+          const idx = speakers.length;
+          const newSp = { id: idx + 1, name: `說話者 ${idx + 1}`, color: COLORS[idx % COLORS.length], avgPitch };
+          speakers.push(newSp);
+          speakerCountEl.textContent = `已偵測：${speakers.length} 位說話者`;
+          return newSp;
+        }
+        bestSp.avgPitch = bestSp.avgPitch * 0.7 + avgPitch * 0.3;
+        return bestSp;
+      }
+
+      if (gapMs > 1800 && currentSpeaker) {
+        if (speakers.length < 2) {
+          const newSp = { id: 2, name: "說話者 2", color: COLORS[1], avgPitch: 150 };
+          speakers.push(newSp);
+          speakerCountEl.textContent = `已偵測：${speakers.length} 位說話者`;
+          return newSp;
+        }
+        const nextIdx = (speakers.findIndex(s => s.id === currentSpeaker.id) + 1) % speakers.length;
+        return speakers[nextIdx];
+      }
+
+      return currentSpeaker || speakers[0];
+    }
+
+    async function translateText(text, detectedSrc, targetCode) {
+      if (targetCode === "none" || !text.trim()) return "";
+      const cleanSrc = detectedSrc.split("-")[0];
+      const cleanTarget = targetCode.split("-")[0];
+      if (cleanSrc === cleanTarget) return "";
+      try {
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${cleanSrc}|${cleanTarget}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        return data?.responseData?.translatedText || "";
+      } catch {
+        return "[翻譯失敗，請檢查網路]";
+      }
+    }
+
+    function renderPlaceholderIfEmpty() {
+      if (records.length === 0 && !interimEl) {
+        transcriptBox.innerHTML = `<div style="color:var(--muted);font-size:0.9rem;">點擊「開始即時轉錄」後對麥克風說話，系統會自動判斷說話者顏色與偵測語言。</div>`;
+      }
+    }
+
+    function initRecognition() {
+      if (!SpeechRecognition) {
+        alert("你的瀏覽器不支援 Web Speech API，請改用 Chrome / Edge 或 iOS Safari。");
+        return null;
+      }
+      const rec = new SpeechRecognition();
+      rec.continuous = true;
+      rec.interimResults = true;
+      const selected = srcLangSelect.value;
+      rec.lang = selected === "auto" ? "zh-TW" : (selected === "arc" ? "he-IL" : selected);
+
+      rec.onstart = () => {
+        isRecording = true;
+        btnToggle.textContent = "⏹ 停止轉錄";
+        btnToggle.classList.replace("btn-primary", "btn-danger");
+        statusBadge.textContent = "● 正在聆聽與分析聲紋中...";
+        statusBadge.style.color = "#ff5c5c";
+      };
+
+      rec.onresult = async (event) => {
+        if (records.length === 0 && transcriptBox.textContent.includes("點擊「開始即時轉錄」")) {
+          transcriptBox.innerHTML = "";
+        }
+        let interimTranscript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result[0].transcript.trim();
+          if (result.isFinal) {
+            if (interimEl) { interimEl.remove(); interimEl = null; }
+            currentSpeaker = assignSpeakerByVoice();
+            const detectedLang = selected === "auto" ? detectLanguageFromText(text) : rec.lang;
+            const time = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+
+            const entry = {
+              speaker: currentSpeaker.name,
+              color: currentSpeaker.color,
+              time,
+              lang: detectedLang,
+              text,
+              translation: ""
+            };
+            records.push(entry);
+
+            const el = document.createElement("div");
+            el.className = "entry";
+            el.style.borderLeftColor = entry.color;
+            el.innerHTML = `
+              <div class="entry-header">
+                <span style="color:${entry.color};font-weight:600;">${entry.speaker} (${detectedLang})</span>
+                <span>${entry.time}</span>
+              </div>
+              <div class="entry-text">${entry.text}</div>
+              <div class="entry-trans" style="display:none;"></div>
+            `;
+            transcriptBox.appendChild(el);
+            transcriptBox.scrollTop = transcriptBox.scrollHeight;
+
+            const target = targetLangSelect.value;
+            if (target !== "none") {
+              const trans = await translateText(text, detectedLang, target);
+              if (trans) {
+                entry.translation = trans;
+                const transEl = el.querySelector(".entry-trans");
+                transEl.textContent = trans;
+                transEl.style.display = "block";
+              }
+            }
+          } else {
+            interimTranscript += text;
+          }
+        }
+
+        if (interimTranscript) {
+          if (!interimEl) {
+            interimEl = document.createElement("div");
+            interimEl.className = "entry interim";
+            interimEl.style.borderLeftColor = currentSpeaker ? currentSpeaker.color : COLORS[0];
+            transcriptBox.appendChild(interimEl);
+          }
+          interimEl.textContent = `聆聽中：${interimTranscript}`;
+          transcriptBox.scrollTop = transcriptBox.scrollHeight;
+        }
+      };
+
+      rec.onerror = (e) => {
+        statusBadge.textContent = `錯誤：${e.error}`;
+      };
+
+      rec.onend = () => {
+        if (isRecording) {
+          rec.start();
+        } else {
+          btnToggle.textContent = "▶ 開始即時轉錄";
+          btnToggle.classList.replace("btn-danger", "btn-primary");
+          statusBadge.textContent = "已停止";
+          statusBadge.style.color = "var(--muted)";
+        }
+      };
+      return rec;
+    }
+
+    btnToggle.addEventListener("click", async () => {
+      if (!isRecording) {
+        recognition = initRecognition();
+        if (recognition) {
+          await startAudioAnalysis();
+          recognition.start();
+        }
+      } else {
+        isRecording = false;
+        stopAudioAnalysis();
+        if (recognition) recognition.stop();
+      }
+    });
+
+    srcLangSelect.addEventListener("change", () => {
+      if (isRecording && recognition) {
+        isRecording = false;
+        recognition.stop();
+        setTimeout(() => {
+          recognition = initRecognition();
+          if (recognition) recognition.start();
+        }, 300);
+      }
+    });
+
+    function buildExportText() {
+      return records.map(r => {
+        let line = `[${r.time}] ${r.speaker} (${r.lang}): ${r.text}`;
+        if (r.translation) line += `\n  → ${r.translation}`;
+        return line;
+      }).join("\n\n");
+    }
+
+    document.getElementById("btn-copy").addEventListener("click", async () => {
+      const content = buildExportText();
+      if (!content) return alert("目前沒有可複製的文字。");
+      await navigator.clipboard.writeText(content);
+      alert("已複製所有轉錄內容！");
+    });
+
+    document.getElementById("btn-download").addEventListener("click", () => {
+      const content = buildExportText();
+      if (!content) return alert("目前沒有可下載的文字。");
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `transcript_${new Date().toISOString().slice(0,10)}.txt`;
+      a.click();
+    });
+
+    document.getElementById("btn-clear").addEventListener("click", () => {
+      if (!confirm("確定要清空所有轉錄內容與說話者紀錄嗎？")) return;
+      records = [];
+      speakers = [];
+      currentSpeaker = null;
+      pitchSamples = [];
+      interimEl = null;
+      speakerCountEl.textContent = "已偵測：0 位說話者";
+      transcriptBox.innerHTML = "";
+      renderPlaceholderIfEmpty();
+    });
+
+    // ===== Google OAuth 2.0 多帳號自由登入與上傳 =====
+    async function fetchUserEmail(token) {
+      try {
+        const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: "Bearer " + token }
+        });
+        const info = await res.json();
+        return info.email || "已授權帳戶";
+      } catch {
+        return "已授權帳戶";
+      }
+    }
+
+    btnGoogleLogin.addEventListener("click", () => {
+      if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.includes("貼上你的")) {
+        alert("網站尚未設定 GOOGLE_CLIENT_ID，請擁有者先在程式碼中填入。");
+        return;
+      }
+
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email",
+        callback: async (resp) => {
+          if (resp.error) {
+            driveStatus.textContent = "登入失敗：" + resp.error;
+            return;
+          }
+          accessToken = resp.access_token;
+          const email = await fetchUserEmail(accessToken);
+          driveStatus.textContent = `✅ 已登入：${email}（檔案將存入此帳號的 Google Drive）`;
+          btnSaveDrive.disabled = false;
+          btnGoogleLogin.textContent = "🔄 切換 Google 帳號";
+          btnGoogleLogout.style.display = "inline-block";
+        }
+      });
+
+      tokenClient.requestAccessToken({ prompt: "select_account consent" });
+    });
+
+    btnGoogleLogout.addEventListener("click", () => {
+      if (accessToken) {
+        google.accounts.oauth2.revoke(accessToken, () => {});
+      }
+      accessToken = null;
+      btnSaveDrive.disabled = true;
+      btnGoogleLogin.textContent = "🔑 登入我的 Google 帳號";
+      btnGoogleLogout.style.display = "none";
+      driveStatus.textContent = "已登出 Google 帳號。";
+    });
+
+    btnSaveDrive.addEventListener("click", async () => {
+      const content = buildExportText();
+      if (!content) return alert("目前沒有可儲存的內容。");
+      if (!accessToken) return alert("請先登入您的 Google 帳號。");
+
+      driveStatus.textContent = "正在上傳至您的 Google Drive...";
+      const fileName = `轉錄紀錄_${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
+      const metadata = { name: fileName, mimeType: "text/plain" };
+      const form = new FormData();
+      form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+      form.append("file", new Blob([content], { type: "text/plain;charset=utf-8" }));
+
+      try {
+        const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + accessToken },
+          body: form
+        });
+        const data = await res.json();
+        if (data.id) {
+          driveStatus.textContent = `✅ 已儲存至您的 Google Drive：${fileName}`;
+        } else if (res.status === 401) {
+          driveStatus.textContent = "⚠️ 登入憑證已過期，請重新點擊「切換 Google 帳號」授權。";
+          btnSaveDrive.disabled = true;
+        } else {
+          driveStatus.textContent = "❌ 儲存失敗，請確認授權權限。";
+        }
+      } catch (err) {
+        driveStatus.textContent = "❌ 上傳錯誤：" + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
